@@ -17,6 +17,8 @@ import java.util.concurrent.TimeUnit
  * Only Sony devices (vendor 0x054C) are listed; a Sony device the app may not open yet gets the system's permission
  * dialog, and listDevices() waits for the answer, so the kit's own wait for the camera's service mode covers it.
  */
+enum class CameraState { None, Drive, Service, Mtp, AfterSession, Other }
+
 object UsbBridge {
     const val SONY_VID = 0x054C
     private const val ACTION_PERMISSION = "n7.zvegate.USB_PERMISSION"
@@ -47,16 +49,18 @@ object UsbBridge {
         app = context.applicationContext
     }
 
-    /** Sony devices present now, as the kit sees them; "ZV-E1 (Mass Storage)" etc. for the screen. */
-    fun describe(): List<String> = manager.deviceList.values.filter { it.vendorId == SONY_VID }.map {
-        val mode = when (it.productId) {
-            0x0E72 -> "Mass Storage"
-            0x0E73 -> "MTP — для мода нужен Mass Storage"
-            0x0336 -> "сервисный режим"
-            0x096F -> "после сеанса (HID)"
-            else -> "%04x".format(it.productId)
+    /** What is on the phone's USB port now, for the screen. */
+    fun camera(): CameraState {
+        val sony = manager.deviceList.values.filter { it.vendorId == SONY_VID }
+        if (sony.isEmpty()) return CameraState.None
+        val d = sony.first()
+        return when (d.productId) {
+            0x0E72 -> CameraState.Drive
+            0x0336 -> CameraState.Service
+            0x0E73 -> CameraState.Mtp
+            0x096F -> CameraState.AfterSession
+            else -> CameraState.Other
         }
-        "${it.productName ?: "Sony"} · $mode" + if (manager.hasPermission(it)) "" else " · нет разрешения"
     }
 
     /** A Sony device in Mass Storage or service mode is attached (the kit can start). */
