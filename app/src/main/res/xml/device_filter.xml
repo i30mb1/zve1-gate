@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sony ZV-E1: 0x0E72 Mass Storage, 0x0336 service mode -->
+    <usb-device vendor-id="1356" product-id="3698" />
+    <usb-device vendor-id="1356" product-id="822" />
+</resources>
