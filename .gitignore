@@ -7,3 +7,7 @@ local.properties
 /build
 /app/build
 /captures
+__pycache__/
+*.pyc
+keystore.properties
+play-service-account.json

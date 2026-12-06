@@ -25,9 +25,25 @@ android {
         }
     }
 
+    // The APK people download is signed with the upload key from ~/.gradle/gradle.properties (n7.upload.*, or the shared
+    // kcal.upload.*), so every release installs over the one before. Without it a release falls back to the debug key.
+    fun uploadProp(name: String): String? =
+        providers.gradleProperty("n7.upload.$name").orNull ?: providers.gradleProperty("kcal.upload.$name").orNull
+    val uploadStore = uploadProp("storeFile")
+    signingConfigs {
+        if (uploadStore != null) {
+            create("upload") {
+                storeFile = file(uploadStore)
+                storePassword = uploadProp("storePassword")
+                keyAlias = uploadProp("keyAlias")
+                keyPassword = uploadProp("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
         }
     }
     buildFeatures {
