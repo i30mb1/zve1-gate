@@ -384,7 +384,7 @@ private fun StepMark(n: Int, state: StepState) {
 
 private val connectSteps = listOf(
     "Питание по USB — Выкл." to "меню → USB; иначе тянет заряд телефона",
-    "Камера включена, в режиме фото" to "в видео не заходить",
+    "Включи камеру" to "в видео — только после мода",
     "Подключи кабель USB-C" to "к телефону напрямую или через OTG",
     "На экране камеры выбери MSC" to "Mass Storage — не MTP и не съёмку с ДУ",
     "Камера ничего не спросила?" to "меню → USB → Режим USB-соединения: MSC",
@@ -518,7 +518,7 @@ private fun ConfirmDialog(withSi: Boolean, onDismiss: () -> Unit, onGo: () -> Un
     val items = listOf(
         "Прошивка 2.02",
         "Аккумулятор вынимали на 10 с",
-        "Камера в фото, в видео не заходила",
+        "После включения в видео не заходила",
         "На камере выбрано MSC, батарея заряжена",
     )
     var checked by rememberSaveable { mutableStateOf(List(items.size) { false }) }

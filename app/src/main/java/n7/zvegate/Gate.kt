@@ -257,11 +257,11 @@ class GateViewModel(app: Application, private val saved: SavedStateHandle) : And
     /** The kit's stop, in a sentence a person can act on. */
     private fun explain(text: String): String = when {
         "a result file is already on the RAM disk" in text ->
-            "В памяти камеры остался прошлый сеанс. Вынь аккумулятор на 10 с, включи в фото и повтори."
+            "В памяти камеры остался прошлый сеанс. Вынь аккумулятор на 10 с, включи камеру и повтори."
         "VERDICT NOT READY" in text ->
-            "Камера не в заводском состоянии: мод уже стоит или стоит наполовину. Вынь аккумулятор на 10 с, включи в фото."
+            "Мод уже стоит или стоит наполовину. Вынь аккумулятор на 10 с, включи камеру и повтори."
         Regex("L13\\)?:? NOTHING WRITTEN").containsMatchIn(text) ->
-            "Камера уже была в режиме видео. Вынь аккумулятор на 10 с, включи в фото и в видео не заходи."
+            "Камера уже заходила в видео. Вынь аккумулятор на 10 с, включи и сразу ставь мод."
         Regex("H5\\)?:? NOTHING WRITTEN").containsMatchIn(text) ->
             "Шаг 4224 не узнал память камеры и ничего не записал. Камера в PAL? Этот режим — для NTSC 24p. Вынь аккумулятор на 10 с."
         "did not come back as a service device" in text ->
