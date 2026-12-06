@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -78,11 +79,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -142,18 +144,29 @@ fun GateScreen(vm: GateViewModel) {
     var showLog by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        // a big font or a short screen: the steps would get a sliver between the card and the buttons
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         if (maxWidth >= 840.dp) {
-            Row(Modifier.fillMaxSize().padding(28.dp), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {
-                Column(Modifier.width(420.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Header(vm) { showLog = true }
-                    CameraCard(vm.camera)
-                    Spacer(Modifier.weight(1f))
-                    Actions(vm) { confirm = true }
+            val pad = if (maxHeight < 520.dp) 16.dp else 28.dp
+            Row(Modifier.fillMaxSize().padding(pad), horizontalArrangement = Arrangement.spacedBy(pad, Alignment.CenterHorizontally)) {
+                // a phone on its side is this wide but ~380dp high: the left column scrolls instead of being cut
+                BoxWithConstraints(Modifier.width(420.dp).fillMaxHeight()) {
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Header(vm) { showLog = true }
+                            CameraCard(vm.camera)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Actions(vm) { confirm = true }
+                    }
                 }
                 // fill = false: otherwise the weight fixes the width and widthIn has no say
                 Panel(vm, Modifier.weight(1f, fill = false).widthIn(max = 640.dp).fillMaxHeight())
             }
-        } else {
+        } else if (maxHeight >= 760.dp * fontScale) {
             Column(
                 Modifier.align(Alignment.TopCenter).widthIn(max = 600.dp).fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),  // widthIn before fill: the other way the cap is ignored
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -163,19 +176,31 @@ fun GateScreen(vm: GateViewModel) {
                 Panel(vm, Modifier.weight(1f).fillMaxWidth())
                 Actions(vm) { confirm = true }
             }
+        } else {
+            // short screen: the whole page scrolls, the panel at its full height
+            Column(
+                Modifier.align(Alignment.TopCenter).widthIn(max = 600.dp).fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Header(vm) { showLog = true }
+                CameraCard(vm.camera)
+                Panel(vm, Modifier.fillMaxWidth(), fill = false)
+                Actions(vm) { confirm = true }
+            }
         }
     }
 
-    if (confirm) ConfirmDialog(vm.withSi, onDismiss = { confirm = false }, onGo = { confirm = false; vm.run(Task.Apply) })
+    if (confirm) ConfirmDialog(vm.withSi || vm.full4224, onDismiss = { confirm = false }, onGo = { confirm = false; vm.run(Task.Apply) })
     if (showLog) ModalBottomSheet(onDismissRequest = { showLog = false }, containerColor = P.surface) { LogSheet(vm) }
 }
 
 @Composable
 private fun Header(vm: GateViewModel, onLog: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Open gate", fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = P.text)
-            Text("ZV-E1 · прошивка 2.02 · 3840×2560", fontSize = 13.sp, color = P.muted)
+            Text("Open gate", fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, color = P.text)
+            Text("ZV-E1 · прошивка 2.02 · " + if (vm.full4224) "4224×2816" else "3840×2560", fontSize = 13.sp, lineHeight = 17.sp, color = P.muted)
         }
         TextButton(onClick = onLog, enabled = vm.log.isNotEmpty()) {
             Text("Журнал", color = if (vm.log.isNotEmpty()) P.muted else P.faint)
@@ -195,14 +220,15 @@ private fun CameraCard(state: CameraState) {
     }
     val dot by animateColorAsState(color, tween(300), label = "dot")
     Row(
-        Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(18.dp)).background(P.surface).padding(horizontal = 18.dp),
+        Modifier.fillMaxWidth().heightIn(min = 62.dp).clip(RoundedCornerShape(18.dp)).background(P.surface)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
         Spacer(Modifier.width(14.dp))
-        Column {
-            Text(title, color = P.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = P.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = P.text, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+            Text(sub, color = P.muted, fontSize = 13.sp, lineHeight = 17.sp)
         }
     }
 }
@@ -212,7 +238,7 @@ private enum class Phase { Idle, Running, Success, Failure }
 private enum class Body { Plan, Connect, After }
 
 @Composable
-private fun Panel(vm: GateViewModel, modifier: Modifier) {
+private fun Panel(vm: GateViewModel, modifier: Modifier, fill: Boolean = true) {
     val plan = vm.plan
     val phase = when {
         vm.running != null -> Phase.Running
@@ -226,8 +252,8 @@ private fun Panel(vm: GateViewModel, modifier: Modifier) {
     val connect = phase == Phase.Idle && !vm.cameraReady
     val title = when (phase) {
         Phase.Idle -> if (connect) "Как подключить камеру" else "Что сделаем"
-        Phase.Running -> if (task == Task.Check) "Проверяю камеру…" else "Ставлю · шаг ${(if (active >= 0) active else vm.doneCount) + 1} из ${plan.size}"
-        Phase.Success -> if (task == Task.Check) "Камера чистая — можно ставить" else "Open gate стоит"
+        Phase.Running -> if (task == Task.Dump) "Снимаю журнал камеры…" else if (task == Task.Check) "Проверяю камеру…" else "Ставлю · шаг ${(if (active >= 0) active else vm.doneCount) + 1} из ${plan.size}"
+        Phase.Success -> if (task == Task.Dump) "Журнал снят — теперь аккумулятор на 10 с" else if (task == Task.Check) "Камера чистая — можно ставить" else "Open gate стоит"
         Phase.Failure -> "Не получилось"
     }
     val accent = when (phase) {
@@ -248,8 +274,7 @@ private fun Panel(vm: GateViewModel, modifier: Modifier) {
     Column(modifier.clip(RoundedCornerShape(22.dp)).background(P.surface)) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp)) {
             AnimatedContent(title, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "title") {
-                Text(it, color = P.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth())
+                Text(it, color = P.text, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(P.raised)) {
@@ -261,10 +286,14 @@ private fun Panel(vm: GateViewModel, modifier: Modifier) {
             connect -> Body.Connect
             else -> Body.Plan
         }
-        Crossfade(body, Modifier.weight(1f), tween(250), label = "body") { b ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        // fill: the panel has a height of its own and the steps scroll in it; else it is as tall as the steps, the page scrolls
+        Crossfade(body, if (fill) Modifier.weight(1f) else Modifier, tween(250), label = "body") { b ->
+            Column(
+                (if (fill) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth())
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
                 when (b) {
-                    Body.After -> NumberedSteps(afterSteps(vm.withSi))
+                    Body.After -> NumberedSteps(afterSteps(vm.withSi || vm.full4224, vm.full4224))
                     Body.Connect -> NumberedSteps(connectSteps)
                     Body.Plan -> plan.forEachIndexed { i, s -> StepRow(i + 1, s, vm.states[s.key] ?: StepState.Pending) }
                 }
@@ -273,16 +302,17 @@ private fun Panel(vm: GateViewModel, modifier: Modifier) {
         // the reason line keeps its place: empty, it still holds the height, so nothing above moves
         val reason = if (phase == Phase.Failure) vm.reason else null
         Box(
-            Modifier.fillMaxWidth().height(64.dp).padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Crossfade(reason, animationSpec = tween(250), label = "reason") { r ->
+            Crossfade(reason, Modifier.fillMaxWidth(), animationSpec = tween(250), label = "reason") { r ->
                 if (r != null) {
                     Box(
-                        Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(P.red.copy(alpha = 0.12f))
-                            .border(BorderStroke(1.dp, P.red.copy(alpha = 0.35f)), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(14.dp)).background(P.red.copy(alpha = 0.12f))
+                            .border(BorderStroke(1.dp, P.red.copy(alpha = 0.35f)), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         contentAlignment = Alignment.CenterStart,
-                    ) { Text(r, color = P.text, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                    ) { Text(r, color = P.text, fontSize = 13.sp, lineHeight = 17.sp) }
                 } else {
                     Text(
                         when (phase) {
@@ -291,7 +321,7 @@ private fun Panel(vm: GateViewModel, modifier: Modifier) {
                             else -> if (connect) "Пока камера не в MSC, кнопки ждут."
                             else "Первым шагом — проверка только на чтение: камера не чистая — ничего не пишется."
                         },
-                        color = P.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp),
+                        color = P.muted, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
             }
@@ -302,12 +332,12 @@ private fun Panel(vm: GateViewModel, modifier: Modifier) {
 @Composable
 private fun StepRow(n: Int, step: Step, state: StepState) {
     val titleColor by animateColorAsState(if (state == StepState.Pending) P.muted else P.text, tween(250), label = "t")
-    Row(Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         StepMark(n, state)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(step.title, color = titleColor, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(step.detail, color = P.faint, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(step.title, color = titleColor, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+            Text(step.detail, color = P.faint, fontSize = 12.sp, lineHeight = 15.sp)
         }
     }
 }
@@ -360,25 +390,27 @@ private val connectSteps = listOf(
     "Камера ничего не спросила?" to "меню → USB → Режим USB-соединения: MSC",
 )
 
-private fun afterSteps(si: Boolean) = listOf(
+private fun afterSteps(si: Boolean, full: Boolean = false) = listOfNotNull(
         "Переключи камеру в видео" to "не отключая кабель, потом отключи",
-        (if (si) "XAVC S-I 4K или HS/S 4K" else "XAVC HS 4K или S 4K") to "только 23.98p — 50/60p роняют камеру",
+        (if (full) (if (si) "XAVC S-I 4K, 23.98p" else "XAVC HS 4K или S 4K, 23.98p") else if (si) "XAVC S-I 4K или HS/S 4K" else "XAVC HS 4K или S 4K") to
+            (if (full) "только 4K; формат внутри видео не менять" else "только 23.98p — 50/60p роняют камеру"),
+        if (full) "Клип 4224 не открывай на камере" to "камера его не покажет и может зависнуть — смотри на компьютере" else null,
         "Фиолетовая картинка?" to "короткая запись и стоп — проходит",
-        "Между дублями — сон" to "фото → сон → видео; выключатель ломает мод",
+        "Между дублями — сон" to "не выключай выключателем — мод слетит",
         "Снять мод" to "аккумулятор на 10 с",
     )
 
 @Composable
 private fun NumberedSteps(items: List<Pair<String, String>>) {
     items.forEachIndexed { i, (t, d) ->
-        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(28.dp).clip(CircleShape).background(P.amber.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                 Text("${i + 1}", color = P.amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(t, color = P.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(d, color = P.faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t, color = P.text, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+                Text(d, color = P.faint, fontSize = 12.sp, lineHeight = 15.sp)
             }
         }
     }
@@ -391,14 +423,15 @@ private fun Actions(vm: GateViewModel, onApply: () -> Unit) {
     val replug = vm.camera == CameraState.AfterSession || (vm.camera == CameraState.Service && vm.lastTask == Task.Check && vm.ok == true)
     val canStart = idle && vm.cameraReady && !replug
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(16.dp)).background(P.surface)
-                .toggleable(vm.withSi, enabled = idle, role = Role.Switch) { vm.setSi(it) }.padding(horizontal = 18.dp),
+        // S-I is a choice only in the 3840 x 2560 state; the 4224 x 2816 state is S-I only
+        if (!vm.full4224) Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(P.surface)
+                .toggleable(vm.withSi, enabled = idle, role = Role.Switch) { vm.setSi(it) }.padding(horizontal = 18.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("XAVC S-I 4K тоже в 3:2", color = P.text, fontSize = 15.sp)
-                Text("проверено на ZV-E1 NTSC 24p", color = P.faint, fontSize = 12.sp)
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("XAVC S-I 4K тоже в 3:2", color = P.text, fontSize = 15.sp, lineHeight = 19.sp)
+                Text("проверено на ZV-E1 NTSC 24p", color = P.faint, fontSize = 12.sp, lineHeight = 15.sp)
             }
             Switch(
                 checked = vm.withSi, onCheckedChange = null, enabled = idle,
@@ -408,9 +441,27 @@ private fun Actions(vm: GateViewModel, onApply: () -> Unit) {
                 ),
             )
         }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(P.surface)
+                .toggleable(vm.full4224, enabled = idle, role = Role.Switch) { vm.chooseFull4224(it) }.padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Полный кадр 4224×2816", color = P.text, fontSize = 15.sp, lineHeight = 19.sp)
+                Text(if (vm.full4224) "пиксель в пиксель · XAVC S-I 4K" else "выкл.: 3840×2560, S-I или HS", color = P.faint, fontSize = 12.sp, lineHeight = 15.sp)
+            }
+            Switch(
+                checked = vm.full4224, onCheckedChange = null, enabled = idle,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = P.onAmber, checkedTrackColor = P.amber,
+                    uncheckedThumbColor = P.muted, uncheckedTrackColor = P.raised, uncheckedBorderColor = P.line,
+                ),
+            )
+        }
         val label = when {
             vm.running == Task.Apply -> "Ставлю…"
             vm.running == Task.Check -> "Проверяю…"
+            vm.running == Task.Dump -> "Снимаю журнал…"
             vm.camera == CameraState.None -> "Подключи камеру"
             replug -> "Отключи и подключи кабель"
             !vm.cameraReady -> "Выбери на камере MSC"
@@ -426,10 +477,17 @@ private fun Actions(vm: GateViewModel, onApply: () -> Unit) {
                 disabledContainerColor = if (idle) P.raised else P.amber.copy(alpha = 0.22f),
                 disabledContentColor = if (idle) P.muted else P.amber,
             ),
-            modifier = Modifier.fillMaxWidth().height(60.dp),
-        ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
-        TextButton(onClick = { vm.run(Task.Check) }, enabled = canStart, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-            Text("Только проверить камеру", color = if (canStart) P.muted else P.faint, fontSize = 14.sp)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+        ) { Text(label, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
+        TextButton(onClick = { vm.run(Task.Check) }, enabled = canStart, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+            Text("Только проверить камеру", color = if (canStart) P.muted else P.faint, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
+        // after a crash, before the battery comes out: the camera's logs for the kit's authors
+        if (BuildConfig.EXPERIMENTAL) {
+            val canDump = idle && vm.cameraReady
+            TextButton(onClick = { vm.run(Task.Dump) }, enabled = canDump, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+                Text("Снять журнал камеры после сбоя", color = if (canDump) P.muted else P.faint, fontSize = 14.sp, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -447,7 +505,7 @@ private fun LogSheet(vm: GateViewModel) {
                     .setPrimaryClip(ClipData.newPlainText("zv-e1 gate log", vm.log.joinToString("\n")))
             }) { Text("Скопировать", color = P.amber) }
         }
-        SelectionContainer(Modifier.fillMaxWidth().height(480.dp).clip(RoundedCornerShape(14.dp)).background(P.bg).padding(10.dp)) {
+        SelectionContainer(Modifier.fillMaxWidth().heightIn(max = 480.dp).clip(RoundedCornerShape(14.dp)).background(P.bg).padding(10.dp)) {
             LazyColumn(state = state) {
                 items(vm.log) { Text(it, color = P.muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp) }
             }
@@ -470,7 +528,7 @@ private fun ConfirmDialog(withSi: Boolean, onDismiss: () -> Unit, onGo: () -> Un
         shape = RoundedCornerShape(24.dp),
         title = { Text("Перед записью", color = P.text, fontWeight = FontWeight.SemiBold) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "Мод пишется в оперативную память камеры" + (if (withSi) ", вместе с S-I" else "") + ". Прошивку и настройки не трогает.",
                     color = P.muted, fontSize = 13.sp, lineHeight = 18.sp,
@@ -478,7 +536,7 @@ private fun ConfirmDialog(withSi: Boolean, onDismiss: () -> Unit, onGo: () -> Un
                 Spacer(Modifier.height(10.dp))
                 items.forEachIndexed { i, s ->
                     Row(
-                        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
+                        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
                             .toggleable(checked[i], role = Role.Checkbox) { v -> checked = checked.toMutableList().also { it[i] = v } },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -487,7 +545,7 @@ private fun ConfirmDialog(withSi: Boolean, onDismiss: () -> Unit, onGo: () -> Un
                             colors = CheckboxDefaults.colors(checkedColor = P.amber, checkmarkColor = P.onAmber, uncheckedColor = P.faint),
                         )
                         Spacer(Modifier.width(12.dp))
-                        Text(s, color = P.text, fontSize = 15.sp)
+                        Text(s, color = P.text, fontSize = 15.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
                     }
                 }
             }

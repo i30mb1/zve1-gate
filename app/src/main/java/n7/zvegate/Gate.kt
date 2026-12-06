@@ -55,7 +55,13 @@ class LineSink(private val onLine: (String) -> Unit) {
     fun line(s: String) = onLine(s)
 }
 
-enum class Task { Check, Apply }
+enum class Task {
+    Check, Apply,
+    /** The kit's dump_info: logs and tables after a crash, read only (experimental build). */
+    Dump;
+
+    val readOnly: Boolean get() = this != Apply
+}
 
 enum class StepState { Pending, Active, Done, Failed }
 
@@ -63,13 +69,27 @@ class Step(val key: String, val title: String, val detail: String)
 
 /** The steps the screen shows, in the order the kit runs them. */
 object Plans {
-    fun apply(si: Boolean) = listOfNotNull(
+    fun apply(si: Boolean, full: Boolean = false) = if (full) full4224() else listOfNotNull(
         Step("check", "Проверка памяти", "только чтение: камера чистая, 2.02"),
         Step("L13", "Буфер кадра", "место под полный кадр матрицы"),
         Step("L5", "Матрица во всю высоту", "чтение кадра 3:2"),
         Step("L16", "Размер кадра", "3840×2560 на выходе"),
         Step("M19", "Заголовки файла", "редакторы видят 3:2 сразу"),
         if (si) Step("I19", "XAVC S-I 4K", "All-Intra тоже в 3:2") else null,
+        Step("S16", "Экран 3:2", "кадр на весь экран камеры"),
+        Step("C19", "Кнопка C2", "превью 3:2 → 2:1 → 2.25:1 → 2.4:1"),
+    )
+
+    /** The kit's apply4224 --si: the sensor pixel for pixel into a 4224 x 2816 XAVC S-I file (W19 from upstream issue #60).
+     *  Only S-I: the 4224 state in HS / S has not run on an NTSC camera. */
+    private fun full4224() = listOf(
+        Step("check", "Проверка памяти", "только чтение: камера чистая, 2.02"),
+        Step("L13", "Буфер кадра", "место под полный кадр матрицы"),
+        Step("N16", "Плоскости вывода", "место под кадр 4224×2816"),
+        Step("H5", "Чистые строки", "2816 строк без ужатия"),
+        Step("K16", "Размер кадра", "4224×2816 на выходе"),
+        Step("K19", "Кодек 4224", "оба ядра кодека и заголовки файла"),
+        Step("W19", "XAVC S-I 4K в 4224", "4:2:2 10 бит, ~330 Мбит/с"),
         Step("S16", "Экран 3:2", "кадр на весь экран камеры"),
         Step("C19", "Кнопка C2", "превью 3:2 → 2:1 → 2.25:1 → 2.4:1"),
     )
@@ -92,12 +112,14 @@ class GateViewModel(app: Application, private val saved: SavedStateHandle) : And
     /** Mass Storage or service mode: the kit can start. */
     val cameraReady: Boolean get() = camera == CameraState.Drive || camera == CameraState.Service
     var withSi by mutableStateOf(saved.get<Boolean>("withSi") ?: true); private set
+    /** The 4224 x 2816 S-I state (the default); off: the 3840 x 2560 state, S-I optional. */
+    var full4224 by mutableStateOf(saved.get<Boolean>("full4224") ?: true); private set
     val states = mutableStateMapOf<String, StepState>().apply {
         saved.get<HashMap<String, String>>("states")?.forEach { (k, v) -> put(k, StepState.valueOf(v)) }
     }
 
     /** The steps on screen: the running or last task's, else the apply plan. */
-    val plan: List<Step> get() = if ((running ?: lastTask) == Task.Check) Plans.check else Plans.apply(withSi)
+    val plan: List<Step> get() = if ((running ?: lastTask)?.readOnly == true) Plans.check else Plans.apply(withSi, full4224)
     val doneCount: Int get() = plan.count { states[it.key] == StepState.Done }
 
     fun setSi(v: Boolean) {
@@ -105,6 +127,13 @@ class GateViewModel(app: Application, private val saved: SavedStateHandle) : And
         withSi = v; saved["withSi"] = v
         if (lastTask == Task.Apply && ok == null) states.clear()
     }
+
+    fun chooseFull4224(v: Boolean) {
+        if (running != null) return
+        full4224 = v; saved["full4224"] = v
+        if (lastTask == Task.Apply && ok == null) states.clear()
+    }
+
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = refreshDevices()
@@ -167,7 +196,8 @@ class GateViewModel(app: Application, private val saved: SavedStateHandle) : And
                     val tools = Kit.install(app)
                     val (what, args, answers) = when (task) {
                         Task.Check -> Triple("check", emptyList(), "")
-                        Task.Apply -> Triple("apply", listOf("apply") + if (withSi) listOf("--si") else emptyList(), "2.02\nYES\n")
+                        Task.Dump -> Triple("dump", emptyList(), "")
+                        Task.Apply -> Triple("apply", (if (full4224) listOf("apply4224", "--si") else listOf("apply") + if (withSi) listOf("--si") else emptyList()), "2.02\nYES\n")
                     }
                     val sink = LineSink { line -> viewModelScope.launch(Dispatchers.Main) { onLine(task, keys, line) } }
                     Python.getInstance().getModule("gate_runner")
@@ -182,6 +212,7 @@ class GateViewModel(app: Application, private val saved: SavedStateHandle) : And
             val text = log.joinToString("\n")
             val success = code == 0 && when (task) {
                 Task.Check -> "VERDICT READY" in text
+                Task.Dump -> true
                 Task.Apply -> Regex("All \\d+ steps passed").containsMatchIn(text)
             }
             if (success) keys.forEach { states[it] = StepState.Done }
@@ -212,7 +243,7 @@ class GateViewModel(app: Application, private val saved: SavedStateHandle) : And
                     mark(key, if (r.startsWith("DONE") || r.startsWith("NOTHING TO DO") || r.startsWith("VERDICT READY")) StepState.Done else StepState.Failed)
                 }
             }
-            Task.Check -> when {
+            Task.Check, Task.Dump -> when {
                 "is a camera in mass storage mode" in line -> { mark("found", StepState.Done); mark("service", StepState.Active) }
                 "Found a camera in service mode" in line -> {
                     mark("found", StepState.Done); mark("service", StepState.Done); mark("login", StepState.Active)
@@ -220,7 +251,7 @@ class GateViewModel(app: Application, private val saved: SavedStateHandle) : And
                 line.startsWith("Known-answer read") -> { mark("login", StepState.Done); mark("read", StepState.Active) }
             }
         }
-        if (task == Task.Check && states.isEmpty()) mark("found", StepState.Active)
+        if (task.readOnly && states.isEmpty()) mark("found", StepState.Active)
     }
 
     /** The kit's stop, in a sentence a person can act on. */
@@ -231,6 +262,8 @@ class GateViewModel(app: Application, private val saved: SavedStateHandle) : And
             "Камера не в заводском состоянии: мод уже стоит или стоит наполовину. Вынь аккумулятор на 10 с, включи в фото."
         Regex("L13\\)?:? NOTHING WRITTEN").containsMatchIn(text) ->
             "Камера уже была в режиме видео. Вынь аккумулятор на 10 с, включи в фото и в видео не заходи."
+        Regex("H5\\)?:? NOTHING WRITTEN").containsMatchIn(text) ->
+            "Шаг 4224 не узнал память камеры и ничего не записал. Камера в PAL? Этот режим — для NTSC 24p. Вынь аккумулятор на 10 с."
         "did not come back as a service device" in text ->
             "Камера не вернулась в сервисном режиме. Подтверди запрос Android «Всегда» и повтори, кабель не отключай."
         "libusb sees 0" in text ->

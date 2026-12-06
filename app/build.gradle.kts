@@ -14,12 +14,18 @@ android {
         version = release(37)
     }
 
+    // -Pexperimental: a test build for one's own camera with the kit's untested states (never released); debuggable, so the
+    // kit's camera_private logs can be pulled with run-as
+    val experimental = providers.gradleProperty("experimental").isPresent
+
     defaultConfig {
         applicationId = "n7.zvegate"
         minSdk = 31
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
+        buildConfigField("boolean", "EXPERIMENTAL", experimental.toString())
+        if (experimental) versionNameSuffix = "-exp"
         // Phones with a USB host are arm64; x86_64 only adds 15 MB for emulators. -PwithX86 adds it back for an x86_64 emulator.
         ndk {
             abiFilters += listOf("arm64-v8a") + if (providers.gradleProperty("withX86").isPresent) listOf("x86_64") else emptyList()
@@ -45,6 +51,7 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
+            isDebuggable = experimental
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

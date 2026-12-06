@@ -69,9 +69,9 @@ def run(tools, what, args, answers, cb):
     code = 0
     try:
         _setup(tools)
-        if what == "check":
+        if what in ("check", "dump"):
             import zv_run
-            sys.argv = ["zv_run.py", "check", "--go", "--firmware-shown", zv_run.FIRMWARE] + list(args)
+            sys.argv = ["zv_run.py", what, "--go", "--firmware-shown", zv_run.FIRMWARE] + list(args)
             r = zv_run.main()
             code = r if isinstance(r, int) else 0
         elif what == "apply":

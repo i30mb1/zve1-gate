@@ -39,8 +39,17 @@ if PATH="$JAVA_HOME/bin:$PATH" "$bt/apksigner.bat" verify --print-certs "$out/zv
 fi
 git -C "$KIT" archive --format=zip --prefix="zve1-open-gate-test-$kit_sha/" -o "$out/zve1-open-gate-test-$kit_sha.zip" HEAD -- . ':!android'
 
-{ cat release-notes.md; echo; echo "Набор: [ArcaneLantern/zve1-open-gate-test@$kit_sha](https://github.com/ArcaneLantern/zve1-open-gate-test/commit/$kit_sha)" \
-  "— его исходники в архиве zve1-open-gate-test-$kit_sha.zip (GPL-3.0)."; } > "$out/notes.md"
+# the kit may carry commits that are not upstream yet (a patch from an issue): name the upstream base and list them
+git -C "$KIT" fetch -q origin
+if [ -n "$(git -C "$KIT" branch -r --contains HEAD)" ]; then
+  kit_line="Набор: [ArcaneLantern/zve1-open-gate-test@$kit_sha](https://github.com/ArcaneLantern/zve1-open-gate-test/commit/$kit_sha)"
+else
+  base=$(git -C "$KIT" merge-base HEAD origin/main); base_s=$(git -C "$KIT" rev-parse --short "$base")
+  kit_line="Набор: [ArcaneLantern/zve1-open-gate-test@$base_s](https://github.com/ArcaneLantern/zve1-open-gate-test/commit/$base_s) и поверх него:
+$(git -C "$KIT" log --reverse --format='- %h %s' "$base"..HEAD)
+"
+fi
+{ cat release-notes.md; echo; echo "$kit_line"; echo "Точные исходники набора — в архиве zve1-open-gate-test-$kit_sha.zip (GPL-3.0)."; } > "$out/notes.md"
 gh release create "$tag" -R "$REPO" --target "$(git rev-parse HEAD)" --title "ZV-E1 Gate $ver" --notes-file "$out/notes.md" \
   "$out/zve1-gate.apk" "$out/zve1-open-gate-test-$kit_sha.zip"
 rm -rf "$out"
