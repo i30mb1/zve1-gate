@@ -51,11 +51,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -140,7 +137,6 @@ class MainActivity : ComponentActivity() {
 fun GateScreen(vm: GateViewModel) {
     val view = LocalView.current
     LaunchedEffect(vm.running) { view.keepScreenOn = vm.running != null }
-    var confirm by rememberSaveable { mutableStateOf(false) }
     var showLog by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -160,7 +156,7 @@ fun GateScreen(vm: GateViewModel) {
                             CameraCard(vm.camera)
                         }
                         Spacer(Modifier.height(12.dp))
-                        Actions(vm) { confirm = true }
+                        Actions(vm) { vm.run(Task.Apply) }
                     }
                 }
                 // fill = false: otherwise the weight fixes the width and widthIn has no say
@@ -174,7 +170,7 @@ fun GateScreen(vm: GateViewModel) {
                 Header(vm) { showLog = true }
                 CameraCard(vm.camera)
                 Panel(vm, Modifier.weight(1f).fillMaxWidth())
-                Actions(vm) { confirm = true }
+                Actions(vm) { vm.run(Task.Apply) }
             }
         } else {
             // short screen: the whole page scrolls, the panel at its full height
@@ -186,12 +182,11 @@ fun GateScreen(vm: GateViewModel) {
                 Header(vm) { showLog = true }
                 CameraCard(vm.camera)
                 Panel(vm, Modifier.fillMaxWidth(), fill = false)
-                Actions(vm) { confirm = true }
+                Actions(vm) { vm.run(Task.Apply) }
             }
         }
     }
 
-    if (confirm) ConfirmDialog(vm.withSi || vm.full4224, onDismiss = { confirm = false }, onGo = { confirm = false; vm.run(Task.Apply) })
     if (showLog) ModalBottomSheet(onDismissRequest = { showLog = false }, containerColor = P.surface) { LogSheet(vm) }
 }
 
@@ -252,7 +247,7 @@ private fun Panel(vm: GateViewModel, modifier: Modifier, fill: Boolean = true) {
     val connect = phase == Phase.Idle && !vm.cameraReady
     val title = when (phase) {
         Phase.Idle -> if (connect) "Как подключить камеру" else "Что сделаем"
-        Phase.Running -> if (task == Task.Dump) "Снимаю журнал камеры…" else if (task == Task.Check) "Проверяю камеру…" else "Ставлю · шаг ${(if (active >= 0) active else vm.doneCount) + 1} из ${plan.size}"
+        Phase.Running -> if (task == Task.Dump) "Снимаю журнал камеры…" else if (task == Task.Check) "Проверяю камеру…" else "Ставлю · шаг ${((if (active >= 0) active else vm.doneCount) + 1).coerceAtMost(plan.size)} из ${plan.size}"
         Phase.Success -> if (task == Task.Dump) "Журнал снят — теперь аккумулятор на 10 с" else if (task == Task.Check) "Камера чистая — можно ставить" else "Open gate стоит"
         Phase.Failure -> "Не получилось"
     }
@@ -318,8 +313,8 @@ private fun Panel(vm: GateViewModel, modifier: Modifier, fill: Boolean = true) {
                         when (phase) {
                             Phase.Running -> "Не отключай кабель и не выключай камеру."
                             Phase.Success -> if (task == Task.Check) "Отключи и подключи кабель, потом ставь." else ""
-                            else -> if (connect) "Пока камера не в MSC, кнопки ждут."
-                            else "Первым шагом — проверка только на чтение: камера не чистая — ничего не пишется."
+                            else -> if (connect) "Пока камера не в MSC, кнопка ждёт."
+                            else "Сначала камера проверяется: если что-то не так, ничего не запишется."
                         },
                         color = P.muted, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 8.dp),
                     )
@@ -383,19 +378,19 @@ private fun StepMark(n: Int, state: StepState) {
 }
 
 private val connectSteps = listOf(
-    "Включи камеру" to "в видео — только после мода",
+    "Включи камеру" to "аккумулятор лучше зарядить",
     "Подключи кабель USB-C" to "к телефону напрямую или через OTG",
     "На экране камеры выбери MSC" to "Mass Storage — не MTP и не съёмку с ДУ",
     "Камера ничего не спросила?" to "меню → USB → Режим USB-соединения: MSC",
 )
 
 private fun afterSteps(si: Boolean, full: Boolean = false) = listOfNotNull(
-        "Переключи камеру в видео" to "не отключая кабель, потом отключи",
-        (if (full) (if (si) "XAVC S-I 4K, 23.98p" else "XAVC HS 4K или S 4K, 23.98p") else if (si) "XAVC S-I 4K или HS/S 4K" else "XAVC HS 4K или S 4K") to
-            (if (full) "только 4K; формат внутри видео не менять" else "только 23.98p — 50/60p роняют камеру"),
-        if (full) "Клип 4224 не открывай на камере" to "камера его не покажет и может зависнуть — смотри на компьютере" else null,
+        "Отключи кабель" to "и снимай",
+        if (full) "Формат: XAVC S-I 4K 23.98p" to "другие с полным кадром не проверены"
+        else (if (si) "XAVC S-I 4K или HS/S 4K" else "XAVC HS 4K или S 4K") to "только 23.98p — 50/60p роняют камеру",
+        if (full) "Не смотри снятое на камере" to "она не умеет показывать такие видео и может зависнуть — смотри на компьютере" else null,
         "Фиолетовая картинка?" to "короткая запись и стоп — проходит",
-        "Между дублями — сон" to "не выключай выключателем — мод слетит",
+        "Не меняй формат и не выключай камеру" to "иначе мод собьётся — тогда аккумулятор на 10 с",
         "Снять мод" to "аккумулятор на 10 с",
     )
 
@@ -478,9 +473,6 @@ private fun Actions(vm: GateViewModel, onApply: () -> Unit) {
             ),
             modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
         ) { Text(label, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
-        TextButton(onClick = { vm.run(Task.Check) }, enabled = canStart, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
-            Text("Только проверить камеру", color = if (canStart) P.muted else P.faint, fontSize = 14.sp, textAlign = TextAlign.Center)
-        }
         // after a crash, before the battery comes out: the camera's logs for the kit's authors
         if (BuildConfig.EXPERIMENTAL) {
             val canDump = idle && vm.cameraReady
@@ -510,52 +502,4 @@ private fun LogSheet(vm: GateViewModel) {
             }
         }
     }
-}
-
-@Composable
-private fun ConfirmDialog(withSi: Boolean, onDismiss: () -> Unit, onGo: () -> Unit) {
-    val items = listOf(
-        "Прошивка 2.02",
-        "Аккумулятор вынимали на 10 с",
-        "После включения в видео не заходила",
-        "На камере выбрано MSC, батарея заряжена",
-    )
-    var checked by rememberSaveable { mutableStateOf(List(items.size) { false }) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = P.surface,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text("Перед записью", color = P.text, fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    "Мод пишется в оперативную память камеры" + (if (withSi) ", вместе с S-I" else "") + ". Прошивку и настройки не трогает.",
-                    color = P.muted, fontSize = 13.sp, lineHeight = 18.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                items.forEachIndexed { i, s ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
-                            .toggleable(checked[i], role = Role.Checkbox) { v -> checked = checked.toMutableList().also { it[i] = v } },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = checked[i], onCheckedChange = null,
-                            colors = CheckboxDefaults.colors(checkedColor = P.amber, checkmarkColor = P.onAmber, uncheckedColor = P.faint),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(s, color = P.text, fontSize = 15.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onGo, enabled = checked.all { it }, shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = P.amber, contentColor = P.onAmber,
-                    disabledContainerColor = P.raised, disabledContentColor = P.faint),
-            ) { Text("Поставить", fontWeight = FontWeight.SemiBold) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена", color = P.muted) } },
-    )
 }
