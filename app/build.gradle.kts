@@ -18,10 +18,11 @@ android {
         applicationId = "n7.zvegate"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
+        // Phones with a USB host are arm64; x86_64 only adds 15 MB for emulators. -PwithX86 adds it back for an x86_64 emulator.
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += listOf("arm64-v8a") + if (providers.gradleProperty("withX86").isPresent) listOf("x86_64") else emptyList()
         }
     }
 
@@ -44,7 +45,14 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+    // Native libraries compressed in the APK: the download is about a third of their size (Android unpacks them on install).
+    packaging {
+        jniLibs.useLegacyPackaging = true
     }
     buildFeatures {
         compose = true

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A 3:2 viewfinder (the whole sensor) around the 16:9 band normal 4K keeps, arrows opening it up and down. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.9" android:scaleY="0.9">
+        <path android:fillColor="#4DFFB443" android:pathData="M34.5,45h39a2.5,2.5 0,0 1,2.5 2.5v13a2.5,2.5 0,0 1,-2.5 2.5h-39a2.5,2.5 0,0 1,-2.5 -2.5v-13a2.5,2.5 0,0 1,2.5 -2.5z" />
+        <path android:strokeColor="#FFFFB443" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M27,47V40Q27,35 32,35H40M68,35H76Q81,35 81,40V47M81,61V68Q81,73 76,73H68M40,73H32Q27,73 27,68V61" />
+        <path android:strokeColor="#FFFFB443" android:strokeWidth="3.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M49,42L54,38L59,42M49,66L54,70L59,66" />
+    </group>
+</vector>
