@@ -64,7 +64,7 @@ class Step(val key: String, val title: String, val detail: String)
 /** The steps the screen shows, in the order the kit runs them. */
 object Plans {
     fun apply(si: Boolean) = listOfNotNull(
-        Step("check", "Проверка памяти", "камера чистая, прошивка 2.02"),
+        Step("check", "Проверка памяти", "только чтение: камера чистая, 2.02"),
         Step("L13", "Буфер кадра", "место под полный кадр матрицы"),
         Step("L5", "Матрица во всю высоту", "чтение кадра 3:2"),
         Step("L16", "Размер кадра", "3840×2560 на выходе"),
@@ -89,6 +89,8 @@ class GateViewModel(app: Application, private val saved: SavedStateHandle) : And
     var ok by mutableStateOf(saved.get<Boolean>("ok")); private set          // null: nothing finished yet
     var reason by mutableStateOf(saved.get<String>("reason")); private set
     var camera by mutableStateOf(CameraState.None); private set
+    /** Mass Storage or service mode: the kit can start. */
+    val cameraReady: Boolean get() = camera == CameraState.Drive || camera == CameraState.Service
     var withSi by mutableStateOf(saved.get<Boolean>("withSi") ?: true); private set
     val states = mutableStateMapOf<String, StepState>().apply {
         saved.get<HashMap<String, String>>("states")?.forEach { (k, v) -> put(k, StepState.valueOf(v)) }
@@ -150,7 +152,7 @@ class GateViewModel(app: Application, private val saved: SavedStateHandle) : And
         states.clear(); log.clear()
         if (!UsbBridge.cameraReady()) {
             ok = false
-            reason = "Камера не видна. Включи её, USB — Mass Storage, подключи кабель."
+            reason = "Камера не видна. Включи её, подключи кабель и выбери на камере MSC."
             persist()
             return
         }

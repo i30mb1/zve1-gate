@@ -18,8 +18,8 @@ android {
         applicationId = "n7.zvegate"
         minSdk = 31
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
         // Phones with a USB host are arm64; x86_64 only adds 15 MB for emulators. -PwithX86 adds it back for an x86_64 emulator.
         ndk {
             abiFilters += listOf("arm64-v8a") + if (providers.gradleProperty("withX86").isPresent) listOf("x86_64") else emptyList()

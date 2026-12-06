@@ -2,9 +2,11 @@ package n7.zvegate
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.viewModels
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -83,7 +85,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 
 // Graphite and amber: a camera tool, used in the dark more often than not.
 private object P {
@@ -108,12 +109,25 @@ private val scheme = darkColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
+    private val vm: GateViewModel by viewModels()
+
+    // the attach broadcast can be missed (the system's "open with" dialog, the app in the background): look again on return
+    override fun onResume() {
+        super.onResume()
+        vm.refreshDevices()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        vm.refreshDevices()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = scheme) {
-                Surface(Modifier.fillMaxSize(), color = P.bg) { GateScreen() }
+                Surface(Modifier.fillMaxSize(), color = P.bg) { GateScreen(vm) }
             }
         }
     }
@@ -121,7 +135,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GateScreen(vm: GateViewModel = viewModel()) {
+fun GateScreen(vm: GateViewModel) {
     val view = LocalView.current
     LaunchedEffect(vm.running) { view.keepScreenOn = vm.running != null }
     var confirm by rememberSaveable { mutableStateOf(false) }
@@ -129,18 +143,19 @@ fun GateScreen(vm: GateViewModel = viewModel()) {
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (maxWidth >= 840.dp) {
-            Row(Modifier.fillMaxSize().padding(28.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            Row(Modifier.fillMaxSize().padding(28.dp), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {
                 Column(Modifier.width(420.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Header(vm) { showLog = true }
                     CameraCard(vm.camera)
                     Spacer(Modifier.weight(1f))
                     Actions(vm) { confirm = true }
                 }
-                Panel(vm, Modifier.weight(1f).widthIn(max = 640.dp).fillMaxHeight())
+                // fill = false: otherwise the weight fixes the width and widthIn has no say
+                Panel(vm, Modifier.weight(1f, fill = false).widthIn(max = 640.dp).fillMaxHeight())
             }
         } else {
             Column(
-                Modifier.fillMaxSize().widthIn(max = 600.dp).align(Alignment.TopCenter).padding(horizontal = 20.dp, vertical = 12.dp),
+                Modifier.align(Alignment.TopCenter).widthIn(max = 600.dp).fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),  // widthIn before fill: the other way the cap is ignored
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Header(vm) { showLog = true }
@@ -173,10 +188,10 @@ private fun CameraCard(state: CameraState) {
     val (title, sub, color) = when (state) {
         CameraState.Drive -> Triple("Камера подключена", "Mass Storage — можно начинать", P.green)
         CameraState.Service -> Triple("Камера в сервисном режиме", "идёт сеанс или прошлый не закрылся", P.amber)
-        CameraState.Mtp -> Triple("Камера в режиме MTP", "переключи USB-соединение на Mass Storage", P.amber)
+        CameraState.Mtp -> Triple("Камера в режиме MTP", "нужен MSC: отключи кабель, подключи и выбери MSC", P.amber)
         CameraState.AfterSession -> Triple("Сеанс закончен", "отключи кабель", P.green)
-        CameraState.Other -> Triple("Камера Sony", "неизвестный режим USB", P.amber)
-        CameraState.None -> Triple("Камера не подключена", "USB-C → USB-C, режим Mass Storage", P.faint)
+        CameraState.Other -> Triple("Камера Sony не в MSC", "отключи кабель, подключи и выбери на камере MSC", P.amber)
+        CameraState.None -> Triple("Камера не подключена", "кабель USB-C, на камере выбрать MSC", P.faint)
     }
     val dot by animateColorAsState(color, tween(300), label = "dot")
     Row(
@@ -194,6 +209,8 @@ private fun CameraCard(state: CameraState) {
 
 private enum class Phase { Idle, Running, Success, Failure }
 
+private enum class Body { Plan, Connect, After }
+
 @Composable
 private fun Panel(vm: GateViewModel, modifier: Modifier) {
     val plan = vm.plan
@@ -205,8 +222,10 @@ private fun Panel(vm: GateViewModel, modifier: Modifier) {
     }
     val task = vm.running ?: vm.lastTask
     val active = plan.indexOfFirst { vm.states[it.key] == StepState.Active }
+    // nothing to start until the camera is on USB as a drive: the panel says how to get it there
+    val connect = phase == Phase.Idle && !vm.cameraReady
     val title = when (phase) {
-        Phase.Idle -> "Что сделаем"
+        Phase.Idle -> if (connect) "Как подключить камеру" else "Что сделаем"
         Phase.Running -> if (task == Task.Check) "Проверяю камеру…" else "Ставлю · шаг ${(if (active >= 0) active else vm.doneCount) + 1} из ${plan.size}"
         Phase.Success -> if (task == Task.Check) "Камера чистая — можно ставить" else "Open gate стоит"
         Phase.Failure -> "Не получилось"
@@ -237,13 +256,17 @@ private fun Panel(vm: GateViewModel, modifier: Modifier) {
                 Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(CircleShape).background(accentAnim))
             }
         }
-        val showAfter = phase == Phase.Success && task == Task.Apply
-        Crossfade(showAfter, Modifier.weight(1f), tween(250), label = "body") { after ->
+        val body = when {
+            phase == Phase.Success && task == Task.Apply -> Body.After
+            connect -> Body.Connect
+            else -> Body.Plan
+        }
+        Crossfade(body, Modifier.weight(1f), tween(250), label = "body") { b ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                if (after) {
-                    AfterSteps(vm.withSi)
-                } else {
-                    plan.forEachIndexed { i, s -> StepRow(i + 1, s, vm.states[s.key] ?: StepState.Pending) }
+                when (b) {
+                    Body.After -> NumberedSteps(afterSteps(vm.withSi))
+                    Body.Connect -> NumberedSteps(connectSteps)
+                    Body.Plan -> plan.forEachIndexed { i, s -> StepRow(i + 1, s, vm.states[s.key] ?: StepState.Pending) }
                 }
             }
         }
@@ -265,7 +288,8 @@ private fun Panel(vm: GateViewModel, modifier: Modifier) {
                         when (phase) {
                             Phase.Running -> "Не отключай кабель и не выключай камеру."
                             Phase.Success -> if (task == Task.Check) "Отключи и подключи кабель, потом ставь." else ""
-                            else -> "Только оперативная память: аккумулятор на 10 с снимает всё."
+                            else -> if (connect) "Пока камера не в MSC, кнопки ждут."
+                            else "Первым шагом — проверка только на чтение: камера не чистая — ничего не пишется."
                         },
                         color = P.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp),
                     )
@@ -328,15 +352,24 @@ private fun StepMark(n: Int, state: StepState) {
     }
 }
 
-@Composable
-private fun AfterSteps(si: Boolean) {
-    val items = listOf(
+private val connectSteps = listOf(
+    "Питание по USB — Выкл." to "меню → USB; иначе тянет заряд телефона",
+    "Камера включена, в режиме фото" to "в видео не заходить",
+    "Подключи кабель USB-C" to "к телефону напрямую или через OTG",
+    "На экране камеры выбери MSC" to "Mass Storage — не MTP и не съёмку с ДУ",
+    "Камера ничего не спросила?" to "меню → USB → Режим USB-соединения: MSC",
+)
+
+private fun afterSteps(si: Boolean) = listOf(
         "Переключи камеру в видео" to "не отключая кабель, потом отключи",
         (if (si) "XAVC S-I 4K или HS/S 4K" else "XAVC HS 4K или S 4K") to "только 23.98p — 50/60p роняют камеру",
         "Фиолетовая картинка?" to "короткая запись и стоп — проходит",
         "Между дублями — сон" to "фото → сон → видео; выключатель ломает мод",
         "Снять мод" to "аккумулятор на 10 с",
     )
+
+@Composable
+private fun NumberedSteps(items: List<Pair<String, String>>) {
     items.forEachIndexed { i, (t, d) ->
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(28.dp).clip(CircleShape).background(P.amber.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
@@ -354,6 +387,9 @@ private fun AfterSteps(si: Boolean) {
 @Composable
 private fun Actions(vm: GateViewModel, onApply: () -> Unit) {
     val idle = vm.running == null
+    // after a check the camera stays in service mode: the kit needs it fresh, as a drive again
+    val replug = vm.camera == CameraState.AfterSession || (vm.camera == CameraState.Service && vm.lastTask == Task.Check && vm.ok == true)
+    val canStart = idle && vm.cameraReady && !replug
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(16.dp)).background(P.surface)
@@ -375,20 +411,25 @@ private fun Actions(vm: GateViewModel, onApply: () -> Unit) {
         val label = when {
             vm.running == Task.Apply -> "Ставлю…"
             vm.running == Task.Check -> "Проверяю…"
+            vm.camera == CameraState.None -> "Подключи камеру"
+            replug -> "Отключи и подключи кабель"
+            !vm.cameraReady -> "Выбери на камере MSC"
             vm.lastTask == Task.Apply && vm.ok == true -> "Поставить ещё раз"
             vm.lastTask == Task.Apply && vm.ok == false -> "Повторить"
             else -> "Поставить open gate"
         }
         Button(
-            onClick = onApply, enabled = idle, shape = RoundedCornerShape(18.dp),
+            onClick = onApply, enabled = canStart, shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = P.amber, contentColor = P.onAmber,
-                disabledContainerColor = P.amber.copy(alpha = 0.22f), disabledContentColor = P.amber,
+                // running: amber, it is busy; waiting for the camera: grey, nothing to press yet
+                disabledContainerColor = if (idle) P.raised else P.amber.copy(alpha = 0.22f),
+                disabledContentColor = if (idle) P.muted else P.amber,
             ),
             modifier = Modifier.fillMaxWidth().height(60.dp),
         ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
-        TextButton(onClick = { vm.run(Task.Check) }, enabled = idle, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-            Text("Только проверить камеру", color = if (idle) P.muted else P.faint, fontSize = 14.sp)
+        TextButton(onClick = { vm.run(Task.Check) }, enabled = canStart, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+            Text("Только проверить камеру", color = if (canStart) P.muted else P.faint, fontSize = 14.sp)
         }
     }
 }
@@ -420,7 +461,7 @@ private fun ConfirmDialog(withSi: Boolean, onDismiss: () -> Unit, onGo: () -> Un
         "Прошивка 2.02",
         "Аккумулятор вынимали на 10 с",
         "Камера в фото, в видео не заходила",
-        "USB — Mass Storage, батарея заряжена",
+        "На камере выбрано MSC, батарея заряжена",
     )
     var checked by rememberSaveable { mutableStateOf(List(items.size) { false }) }
     AlertDialog(
