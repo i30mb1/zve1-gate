@@ -22,8 +22,8 @@ android {
         applicationId = "n7.zvegate"
         minSdk = 31
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.4.1"
+        versionCode = 6
+        versionName = "0.4.2"
         buildConfigField("boolean", "EXPERIMENTAL", experimental.toString())
         if (experimental) versionNameSuffix = "-exp"
         // Phones with a USB host are arm64; x86_64 only adds 15 MB for emulators. -PwithX86 adds it back for an x86_64 emulator.

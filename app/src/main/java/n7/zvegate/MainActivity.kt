@@ -383,7 +383,6 @@ private fun StepMark(n: Int, state: StepState) {
 }
 
 private val connectSteps = listOf(
-    "Питание по USB — Выкл." to "меню → USB; иначе тянет заряд телефона",
     "Включи камеру" to "в видео — только после мода",
     "Подключи кабель USB-C" to "к телефону напрямую или через OTG",
     "На экране камеры выбери MSC" to "Mass Storage — не MTP и не съёмку с ДУ",
